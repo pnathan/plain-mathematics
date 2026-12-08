@@ -1,0 +1,76 @@
+name: Release
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build PDF
+        uses: xu-cheng/latex-action@v3
+        with:
+          working_directory: book
+          root_file: plainmath.tex
+          texlive_version: 2025
+
+      - name: Stage PDF
+        run: |
+          mkdir out
+          cp book/plainmath.pdf out/plain-mathematics.pdf
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plain-mathematics-pdf
+          path: out/plain-mathematics.pdf
+          retention-days: 30
+
+      - name: Upload LaTeX log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: latex-log
+          path: |
+            book/*.log
+            book/*.aux
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: plain-mathematics-pdf
+          path: out
+
+      # Rolling prerelease: delete and recreate `latest` so the tag moves to
+      # this commit, then attach the PDF.
+      - name: Publish rolling 'latest' prerelease
+        run: |
+          short="${GITHUB_SHA::7}"
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest out/plain-mathematics.pdf \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Latest build ($short)" \
+            --notes "Automated build of plain-mathematics.pdf from commit ${GITHUB_SHA} on main."

@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # The action runs latexmk -pdf -file-line-error -halt-on-error
+      # -interaction=nonstopmode by default, so any LaTeX error fails the job.
+      - name: Build PDF
+        uses: xu-cheng/latex-action@v3
+        with:
+          working_directory: book
+          root_file: plainmath.tex
+          texlive_version: 2025
+
+      - name: Stage PDF
+        run: |
+          mkdir out
+          cp book/plainmath.pdf out/plain-mathematics.pdf
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plain-mathematics-pdf
+          path: out/plain-mathematics.pdf
+          retention-days: 14
+
+      - name: Upload LaTeX log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: latex-log
+          path: |
+            book/*.log
+            book/*.aux
+          if-no-files-found: ignore
+          retention-days: 14
